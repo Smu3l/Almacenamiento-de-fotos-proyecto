@@ -52,3 +52,4 @@ drizzle/meta/_journal.json.bak
 .cache/
 .turbo/
 .eslintcache
+.freebuff/
