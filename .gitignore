@@ -1,0 +1,54 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build outputs
+dist/
+build/
+.output/
+.vite/
+*.tsbuildinfo
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Test / coverage
+coverage/
+.nyc_output/
+
+# Docker / local data
+docker-data/
+postgres-data/
+minio-data/
+data/
+
+# Temp / uploads
+tmp/
+temp/
+*.tmp
+
+# Drizzle
+drizzle/meta/_journal.json.bak
+
+# Misc
+.cache/
+.turbo/
+.eslintcache

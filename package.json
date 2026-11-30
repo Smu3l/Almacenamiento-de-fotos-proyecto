@@ -1,0 +1,21 @@
+{
+  "name": "aethervault",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev --workspace @aethervault/api",
+    "dev:web": "npm run dev --workspace @aethervault/web",
+    "build:api": "npm run build --workspace @aethervault/api",
+    "build:web": "npm run build --workspace @aethervault/web",
+    "typecheck": "npm run typecheck --workspace @aethervault/api && npm run typecheck --workspace @aethervault/web",
+    "db:generate": "npm run db:generate --workspace @aethervault/api",
+    "db:migrate": "npm run db:migrate --workspace @aethervault/api",
+    "db:push": "npm run db:push --workspace @aethervault/api"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

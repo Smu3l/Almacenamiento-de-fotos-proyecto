@@ -1,0 +1,32 @@
+:root {
+  /* Surfaces */
+  --bg-void: #08090b;
+  --bg-surface: #101216;
+  --bg-elevated: #171a21;
+
+  /* Borders */
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-active: rgba(229, 169, 60, 0.45);
+
+  /* Accent */
+  --accent-amber: #e5a93c;
+  --accent-gradient: linear-gradient(135deg, #e5a93c 0%, #b87333 100%);
+
+  /* Text */
+  --text-primary: #f2f4f8;
+  --text-secondary: rgba(242, 244, 248, 0.62);
+  --text-muted: rgba(242, 244, 248, 0.38);
+
+  /* Type */
+  --font-editorial: "Instrument Serif", "Playfair Display", Georgia, serif;
+  --font-ui: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Shape and motion */
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --duration-fast: 160ms;
+  --duration-base: 260ms;
+}
