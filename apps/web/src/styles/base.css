@@ -78,6 +78,13 @@ a {
   max-width: 760px;
 }
 
+.stage__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 10px;
+}
+
 .eyebrow {
   margin: 0;
   font-family: var(--font-mono);

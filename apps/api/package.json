@@ -15,8 +15,9 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.14.1",
+    "better-auth": "^1.7.29",
     "dotenv": "^16.5.0",
-    "drizzle-orm": "^0.44.2",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.7.10",
     "pg": "^8.16.0",
     "zod": "^3.25.28"

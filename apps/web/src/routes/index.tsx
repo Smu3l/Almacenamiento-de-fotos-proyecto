@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/")({
   component: LandingPage,
@@ -10,8 +10,17 @@ function LandingPage() {
       <p className="eyebrow">AetherVault</p>
       <h1 className="display-title">Tu archivo personal, sin límites visuales.</h1>
       <p className="lede">
-        Base de infraestructura lista. La galería virtualizada llega en la Fase 4.
+        Base de infraestructura lista. Entra a tu cuarto oscuro para ver el
+        espacio protegido; la galería virtualizada llega en la Fase 4.
       </p>
+      <div className="stage__actions">
+        <Link to="/login" className="btn btn--primary">
+          Iniciar sesión
+        </Link>
+        <Link to="/register" className="btn btn--ghost">
+          Crear cuenta
+        </Link>
+      </div>
     </section>
   );
 }

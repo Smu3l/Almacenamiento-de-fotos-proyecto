@@ -8,6 +8,13 @@
       "when": 1796072060778,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796076595249,
+      "tag": "0001_plain_sabra",
+      "breakpoints": true
     }
   ]
 }
