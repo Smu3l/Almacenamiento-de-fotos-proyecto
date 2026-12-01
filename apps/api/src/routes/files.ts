@@ -3,13 +3,14 @@ import {
   and,
   eq,
   isNull,
+  isNotNull,
   lt,
   or,
   desc,
   asc,
 } from "drizzle-orm";
 import { Hono } from "hono";
-import { files } from "../db/schema.js";
+import { files, folders } from "../db/schema.js";
 import { db } from "../db/client.js";
 import {
   attachSession,
@@ -28,6 +29,7 @@ const listQuerySchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(200).optional(),
   sort: z.enum(["created_desc", "created_asc"]).optional(),
+  trashed: z.coerce.boolean().optional(),
 });
 
 function encodeCursor(createdAt: Date, id: string): string {
@@ -68,7 +70,7 @@ fileRoutes.get("/", async (c) => {
     return c.json({ error: { code: "INVALID_QUERY", issues: parsed.error.issues } }, 400);
   }
 
-  const { folderId, category, cursor, limit = 50, sort = "created_desc" } =
+  const { folderId, category, cursor, limit = 50, sort = "created_desc", trashed } =
     parsed.data;
 
   const cursorData = cursor ? decodeCursor(cursor) : null;
@@ -76,7 +78,13 @@ fileRoutes.get("/", async (c) => {
     return c.json({ error: { code: "INVALID_CURSOR" } }, 400);
   }
 
-  const conditions = [eq(files.userId, user.id), isNull(files.deletedAt)];
+  const conditions = [eq(files.userId, user.id)];
+
+  if (trashed) {
+    conditions.push(isNotNull(files.deletedAt));
+  } else {
+    conditions.push(isNull(files.deletedAt));
+  }
 
   if (!folderId || folderId === "root" || folderId === "null") {
     conditions.push(isNull(files.folderId));
@@ -218,3 +226,103 @@ fileRoutes.get("/:id/content", async (c) => {
 
   return new Response(stream, { status, headers });
 });
+
+const updateFileSchema = z.object({
+  originalName: z.string().trim().min(1).max(1024).optional(),
+  folderId: z.string().uuid().nullable().optional(),
+});
+
+fileRoutes.patch("/:id", async (c) => {
+  const { user } = readAuth(c);
+  const id = c.req.param("id");
+  const body = await c.req.json().catch(() => ({}));
+  const parsed = updateFileSchema.safeParse(body);
+  if (!parsed.success) {
+    return c.json({ error: { code: "INVALID_INPUT", issues: parsed.error.issues } }, 400);
+  }
+
+  const [existing] = await db
+    .select()
+    .from(files)
+    .where(and(eq(files.id, id), eq(files.userId, user.id)))
+    .limit(1);
+
+  if (!existing) {
+    return c.json({ error: { code: "NOT_FOUND" } }, 404);
+  }
+
+  if (parsed.data.folderId) {
+    const [folder] = await db
+      .select({ id: folders.id })
+      .from(folders)
+      .where(and(eq(folders.id, parsed.data.folderId), eq(folders.userId, user.id)))
+      .limit(1);
+    if (!folder) {
+      return c.json({ error: { code: "FOLDER_NOT_FOUND" } }, 404);
+    }
+  }
+
+  const update: Record<string, unknown> = {};
+  if (parsed.data.originalName !== undefined) update.originalName = parsed.data.originalName;
+  if (parsed.data.folderId !== undefined) update.folderId = parsed.data.folderId;
+
+  const [updated] = await db
+    .update(files)
+    .set(update as any)
+    .where(and(eq(files.id, id), eq(files.userId, user.id)))
+    .returning();
+
+  return c.json({ file: updated });
+});
+
+fileRoutes.delete("/:id", async (c) => {
+  const { user } = readAuth(c);
+  const id = c.req.param("id");
+  const permanent = c.req.query("permanent") === "true";
+
+  const [existing] = await db
+    .select()
+    .from(files)
+    .where(and(eq(files.id, id), eq(files.userId, user.id)))
+    .limit(1);
+
+  if (!existing) {
+    return c.json({ error: { code: "NOT_FOUND" } }, 404);
+  }
+
+  if (permanent) {
+    // Delete underlying objects (best effort).
+    try {
+      const { deleteObject } = await import("../storage/s3.js");
+      if (existing.storageKey) await deleteObject(existing.storageKey);
+      if (existing.thumbSmKey) await deleteObject(existing.thumbSmKey);
+      if (existing.thumbMdKey) await deleteObject(existing.thumbMdKey);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[files] object delete failed for ${id}: ${message}`);
+    }
+    await db.delete(files).where(and(eq(files.id, id), eq(files.userId, user.id)));
+  } else {
+    await db
+      .update(files)
+      .set({ deletedAt: new Date() } as any)
+      .where(and(eq(files.id, id), eq(files.userId, user.id)));
+  }
+
+  // Update storage usage on permanent delete.
+  if (permanent) {
+    try {
+      const { pool } = await import("../db/client.js");
+      await pool.query(
+        "UPDATE users SET storage_used_bytes = GREATEST(storage_used_bytes - $1, 0) WHERE id = $2",
+        [existing.sizeBytes, user.id],
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.warn(`[files] storage usage update failed: ${message}`);
+    }
+  }
+
+  return c.json({ success: true });
+});
+

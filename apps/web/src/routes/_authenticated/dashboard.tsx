@@ -1,28 +1,30 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type React from "react";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { authClient } from "../../lib/auth-client";
+import { authClient, apiUrl } from "../../lib/auth-client";
 import { describeAuthError } from "../../lib/auth-errors";
 import { sessionQueryOptions, type SessionUser } from "../../lib/session";
+import { FolderTree } from "../../components/explorer/FolderTree";
+import { VirtualFileGrid } from "../../components/gallery/VirtualFileGrid";
+import { UniversalViewer } from "../../components/viewer/UniversalViewer";
+import { UploadManager } from "../../components/uploader/UploadManager";
+import {
+  listFiles,
+  fetchFolders,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  updateFile,
+  deleteFile,
+  formatBytes,
+  type ApiFile,
+  type ApiFolder,
+} from "../../lib/api";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: DashboardPage,
 });
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return "0 B";
-  }
-
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const exponent = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1,
-  );
-  const value = bytes / 1024 ** exponent;
-  const decimals = exponent === 0 ? 0 : 1;
-
-  return `${value.toFixed(decimals)} ${units[exponent]}`;
-}
 
 function initialsOf(user: SessionUser): string {
   const source = user.name.trim() || user.email;
@@ -33,18 +35,72 @@ function initialsOf(user: SessionUser): string {
     .join("");
 }
 
+const CATEGORIES: { key: string; label: string }[] = [
+  { key: "all", label: "Todos" },
+  { key: "image", label: "Fotos" },
+  { key: "video", label: "Videos" },
+  { key: "document", label: "Documentos" },
+  { key: "archive", label: "Comprimidos" },
+  { key: "audio", label: "Audio" },
+];
+
 function DashboardPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { data: session } = useQuery(sessionQueryOptions);
 
+  const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
+  const [breadcrumbs, setBreadcrumbs] = useState<{ id: string | null; name: string }[]>([
+    { id: null, name: "Mi unidad" },
+  ]);
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [category, setCategory] = useState<string>("all");
+  const [trashed, setTrashed] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [lastSelectedIndex, setLastSelectedIndex] = useState<number | null>(null);
+  const [columns, setColumns] = useState(4);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+
+  // Compute columns based on container width
+  useEffect(() => {
+    const update = () => {
+      const width = gridRef.current?.clientWidth ?? window.innerWidth;
+      if (width < 640) setColumns(2);
+      else if (width < 900) setColumns(3);
+      else if (width < 1280) setColumns(4);
+      else setColumns(6);
+    };
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  // Files infinite query
+  const filesQuery = useInfiniteQuery({
+    queryKey: ["files", currentFolderId, category, trashed],
+    queryFn: ({ pageParam }) =>
+      listFiles({
+        folderId: currentFolderId,
+        category,
+        cursor: pageParam ?? null,
+        limit: 60,
+        trashed,
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
+  });
+
+  const files: ApiFile[] = useMemo(
+    () => filesQuery.data?.pages.flatMap((p) => p.files) ?? [],
+    [filesQuery.data],
+  );
+
   const signOut = useMutation({
     mutationFn: async () => {
       const { error } = await authClient.signOut();
-
-      if (error) {
-        throw new Error(describeAuthError(error.code, error.message));
-      }
+      if (error) throw new Error(describeAuthError(error.code, error.message));
     },
     onSuccess: async () => {
       await queryClient.cancelQueries({ queryKey: sessionQueryOptions.queryKey });
@@ -53,25 +109,175 @@ function DashboardPage() {
     },
   });
 
-  if (!session) {
-    return null;
-  }
-
+  if (!session) return null;
   const { user } = session;
+
+  const navigateFolder = (folderId: string | null, name?: string) => {
+    setSelectedIds(new Set());
+    setLastSelectedIndex(null);
+    setCurrentFolderId(folderId);
+    if (folderId === null) {
+      setBreadcrumbs([{ id: null, name: "Mi unidad" }]);
+    } else if (name) {
+      // build path by finding; fallback append
+      setBreadcrumbs((prev) => {
+        const idx = prev.findIndex((b) => b.id === folderId);
+        if (idx >= 0) return prev.slice(0, idx + 1);
+        return [...prev, { id: folderId, name }];
+      });
+    }
+    setTrashed(false);
+  };
+
+  const handleBreadcrumb = (index: number) => {
+    const target = breadcrumbs[index];
+    if (!target) return;
+    setBreadcrumbs(breadcrumbs.slice(0, index + 1));
+    setCurrentFolderId(target.id);
+    setSelectedIds(new Set());
+    setLastSelectedIndex(null);
+    setTrashed(false);
+  };
+
+  const handleToggleSelect = (id: string, index: number, event: React.MouseEvent) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (event.shiftKey && lastSelectedIndex !== null) {
+        const start = Math.min(lastSelectedIndex, index);
+        const end = Math.max(lastSelectedIndex, index);
+        const rangeIds = files.slice(start, end + 1).map((f) => f.id);
+        if (!(event.ctrlKey || event.metaKey)) next.clear();
+        rangeIds.forEach((rid) => next.add(rid));
+      } else if (event.ctrlKey || event.metaKey) {
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+      } else {
+        next.clear();
+        next.add(id);
+      }
+      return next;
+    });
+    setLastSelectedIndex(index);
+  };
+
+  const handleOpen = (index: number) => {
+    setViewerIndex(index);
+  };
+
+  // Folder actions
+  const handleCreateFolder = async () => {
+    const name = window.prompt("Nombre de la nueva carpeta:");
+    if (!name) return;
+    try {
+      await createFolder(name.trim(), currentFolderId);
+      queryClient.invalidateQueries({ queryKey: ["folders"] });
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  const handleRenameFolder = async (folder: ApiFolder) => {
+    const name = window.prompt("Nuevo nombre:", folder.name);
+    if (!name || name === folder.name) return;
+    try {
+      await renameFolder(folder.id, name.trim());
+      queryClient.invalidateQueries({ queryKey: ["folders"] });
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  const handleDeleteFolder = async (folder: ApiFolder) => {
+    if (!confirm(`¿Eliminar la carpeta "${folder.name}"?`)) return;
+    try {
+      await deleteFolder(folder.id);
+      if (currentFolderId === folder.id) navigateFolder(null);
+      queryClient.invalidateQueries({ queryKey: ["folders"] });
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  // File actions (single)
+  const handleRenameFile = async (file: ApiFile) => {
+    const name = window.prompt("Nuevo nombre:", file.originalName);
+    if (!name || name === file.originalName) return;
+    try {
+      await updateFile(file.id, { originalName: name.trim() });
+      filesQuery.refetch();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  const handleMoveFile = async (file: ApiFile) => {
+    const target = window.prompt("ID de carpeta destino (vacío para raíz):", file.folderId ?? "");
+    try {
+      await updateFile(file.id, { folderId: target ? target.trim() : null });
+      filesQuery.refetch();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  const handleDeleteFile = async (file: ApiFile, permanent = false) => {
+    if (!confirm(permanent ? "¿Borrar definitivamente?" : "¿Mover a papelera?")) return;
+    try {
+      await deleteFile(file.id, permanent);
+      filesQuery.refetch();
+      queryClient.invalidateQueries({ queryKey: ["files"] });
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  // Batch actions
+  const handleBatchDelete = async (permanent = false) => {
+    if (selectedIds.size === 0) return;
+    if (!confirm(permanent ? "¿Borrar definitivamente la selección?" : "¿Mover selección a papelera?")) return;
+    try {
+      await Promise.all([...selectedIds].map((id) => deleteFile(id, permanent)));
+      setSelectedIds(new Set());
+      filesQuery.refetch();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  const handleBatchMove = async () => {
+    if (selectedIds.size === 0) return;
+    const target = window.prompt("ID de carpeta destino (vacío para raíz):", "");
+    try {
+      await Promise.all([...selectedIds].map((id) => updateFile(id, { folderId: target ? target.trim() : null })));
+      setSelectedIds(new Set());
+      filesQuery.refetch();
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  const handleDownloadSelected = () => {
+    selectedIds.forEach((id) => {
+      const f = files.find((x) => x.id === id);
+      if (!f) return;
+      const a = document.createElement("a");
+      a.href = apiUrl(`/api/files/${id}/download`);
+      a.download = f.originalName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    });
+  };
+
   const storageRatio =
     user.storageQuotaBytes > 0
       ? Math.min(user.storageUsedBytes / user.storageQuotaBytes, 1)
       : 0;
-  const memberSince = new Date(user.createdAt).toLocaleDateString("es", {
-    day: "2-digit",
-    month: "long",
-    year: "numeric",
-  });
 
   return (
-    <div className="dashboard">
-      <header className="dashboard__bar glass">
-        <div className="dashboard__brand">
+    <div className="explorer">
+      <aside className="explorer__sidebar glass">
+        <div className="explorer__brand">
           <span className="dashboard__mark">AV</span>
           <div>
             <p className="dashboard__brand-name">AetherVault</p>
@@ -79,18 +285,22 @@ function DashboardPage() {
           </div>
         </div>
 
-        <div className="dashboard__identity">
-          <span className="dashboard__avatar" aria-hidden="true">
-            {user.image ? (
-              <img src={user.image} alt="" />
-            ) : (
-              initialsOf(user)
-            )}
-          </span>
-          <span className="dashboard__identity-text">
-            <strong>{user.name}</strong>
-            <span className="dashboard__email">{user.email}</span>
-          </span>
+        <div className="explorer__section">
+          <p className="explorer__section-label">Carpetas</p>
+          <FolderTree currentFolderId={currentFolderId} onNavigate={(id, name) => navigateFolder(id, name)} />
+        </div>
+
+        <div className="explorer__section">
+          <p className="explorer__section-label">Almacenamiento</p>
+          <div className="meter" role="presentation">
+            <span className="meter__fill" style={{ width: `${Math.max(storageRatio * 100, 2)}%` }} />
+          </div>
+          <p className="explorer__storage-meta">
+            {formatBytes(user.storageUsedBytes)} de {formatBytes(user.storageQuotaBytes)}
+          </p>
+        </div>
+
+        <div className="explorer__section">
           <button
             type="button"
             className="btn btn--ghost btn--compact"
@@ -100,89 +310,127 @@ function DashboardPage() {
             {signOut.isPending ? "Saliendo…" : "Cerrar sesión"}
           </button>
         </div>
-      </header>
+      </aside>
 
-      {signOut.isError ? (
-        <p className="form-error" role="alert">
-          {signOut.error.message}
-        </p>
-      ) : null}
-
-      <section className="dashboard__hero">
-        <p className="eyebrow">Fase 2 · Sesión verificada</p>
-        <h1 className="display-title">Tu archivo está en línea.</h1>
-        <p className="lede">
-          Esta es la vista protegida base. El explorador de carpetas y la
-          galería virtualizada se construyen en las siguientes fases.
-        </p>
-      </section>
-
-      <section className="dashboard__grid">
-        <article className="dashboard__card glass">
-          <p className="dashboard__card-label">Almacenamiento</p>
-          <p className="dashboard__card-value">
-            {formatBytes(user.storageUsedBytes)}
-            <span className="dashboard__card-unit">
-              {" "}
-              de {formatBytes(user.storageQuotaBytes)}
-            </span>
-          </p>
-          <div className="meter" role="presentation">
-            <span
-              className="meter__fill"
-              style={{ width: `${Math.max(storageRatio * 100, 2)}%` }}
-            />
+      <main className="explorer__main">
+        <header className="explorer__topbar glass">
+          <div className="explorer__topbar-left">
+            <nav className="breadcrumbs" aria-label="Ruta">
+              {breadcrumbs.map((b, i) => (
+                <span key={`${b.id ?? "root"}-${i}`} className="breadcrumbs__item">
+                  {i > 0 ? <span className="breadcrumbs__sep">/</span> : null}
+                  <button
+                    type="button"
+                    className={`breadcrumbs__link ${i === breadcrumbs.length - 1 ? "is-current" : ""}`}
+                    onClick={() => handleBreadcrumb(i)}
+                  >
+                    {b.name}
+                  </button>
+                </span>
+              ))}
+            </nav>
           </div>
-          <p className="dashboard__card-meta">
-            {(storageRatio * 100).toFixed(1)}% utilizado · espacio aislado
-          </p>
-        </article>
-
-        <article className="dashboard__card glass">
-          <p className="dashboard__card-label">Cuenta</p>
-          <p className="dashboard__card-value dashboard__card-value--sm">
-            {memberSince}
-          </p>
-          <p className="dashboard__card-meta">
-            {user.emailVerified ? "Correo verificado" : "Correo sin verificar"}
-          </p>
-        </article>
-
-        <article className="dashboard__card glass">
-          <p className="dashboard__card-label">Sesión</p>
-          <p className="dashboard__card-value dashboard__card-value--mono">
-            {session.session.id.slice(0, 8)}…
-          </p>
-          <p className="dashboard__card-meta">
-            Expira el{" "}
-            {new Date(session.session.expiresAt).toLocaleDateString("es", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            })}
-          </p>
-        </article>
-      </section>
-
-      <section className="dashboard__panel glass-elevated">
-        <div className="dashboard__panel-heading">
-          <div>
-            <p className="eyebrow">Explorador base</p>
-            <h2 className="dashboard__panel-title">Sin carpetas todavía</h2>
+          <div className="explorer__topbar-right">
+            <div className="explorer__filters">
+              {CATEGORIES.map((c) => (
+                <button
+                  key={c.key}
+                  type="button"
+                  className={`chip ${category === c.key && !trashed ? "is-active" : ""}`}
+                  onClick={() => {
+                    setCategory(c.key);
+                    setTrashed(false);
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={`chip ${trashed ? "is-active" : ""}`}
+                onClick={() => setTrashed(true)}
+              >
+                Papelera
+              </button>
+            </div>
+            <div className="explorer__view-toggle">
+              <button
+                type="button"
+                className={`icon-btn ${viewMode === "grid" ? "is-active" : ""}`}
+                onClick={() => setViewMode("grid")}
+                aria-label="Vista cuadrícula"
+              >
+                ▦
+              </button>
+              <button
+                type="button"
+                className={`icon-btn ${viewMode === "list" ? "is-active" : ""}`}
+                onClick={() => setViewMode("list")}
+                aria-label="Vista lista"
+              >
+                ☰
+              </button>
+            </div>
+            <button type="button" className="btn btn--primary btn--compact" onClick={handleCreateFolder}>
+              Nueva carpeta
+            </button>
           </div>
-          <span className="dashboard__badge">Fase 3</span>
+        </header>
+
+        <div className="explorer__upload">
+          <UploadManager folderId={currentFolderId} />
         </div>
-        <p className="dashboard__panel-copy">
-          El motor de almacenamiento, la subida concurrente y las miniaturas
-          WebP llegarán a este mismo espacio. Mientras tanto, tu sesión ya está
-          protegida con cookies HttpOnly validadas en el backend.
-        </p>
-        <ul className="dashboard__checklist">
-          <li>Registro e inicio de sesión con correo y contraseña</li>
-          <li>Google OAuth 2.0 listo para configurar credenciales</li>
-          <li>Endpoints privados protegidos por middleware de sesión</li>
-        </ul>
-      </section>
+
+        <div className="explorer__content" ref={gridRef}>
+          {filesQuery.isLoading ? (
+            <div className="explorer__loading">Cargando archivos…</div>
+          ) : files.length === 0 ? (
+            <div className="explorer__empty">Esta carpeta está vacía.</div>
+          ) : (
+            <VirtualFileGrid
+              files={files}
+              hasNextPage={!!filesQuery.hasNextPage}
+              isFetchingNextPage={filesQuery.isFetchingNextPage}
+              fetchNextPage={() => filesQuery.fetchNextPage()}
+              viewMode={viewMode}
+              selectedIds={selectedIds}
+              onToggleSelect={handleToggleSelect}
+              onOpen={handleOpen}
+              columns={columns}
+            />
+          )}
+        </div>
+
+        {selectedIds.size > 0 ? (
+          <div className="batch-bar glass-elevated">
+            <span>{selectedIds.size} seleccionados</span>
+            <button type="button" onClick={handleBatchMove}>
+              Mover
+            </button>
+            <button type="button" onClick={handleDownloadSelected}>
+              Descargar
+            </button>
+            <button type="button" onClick={() => handleBatchDelete(false)}>
+              Papelera
+            </button>
+            <button type="button" onClick={() => handleBatchDelete(true)}>
+              Borrar definitivo
+            </button>
+            <button type="button" onClick={() => setSelectedIds(new Set())}>
+              Limpiar
+            </button>
+          </div>
+        ) : null}
+
+        {viewerIndex !== null ? (
+          <UniversalViewer
+            files={files}
+            index={viewerIndex}
+            onClose={() => setViewerIndex(null)}
+            onIndexChange={setViewerIndex}
+          />
+        ) : null}
+      </main>
     </div>
   );
 }
