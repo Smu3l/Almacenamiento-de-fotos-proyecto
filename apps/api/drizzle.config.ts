@@ -8,8 +8,7 @@ const projectRoot = path.resolve(
   "../..",
 );
 
-loadEnv();
-loadEnv({ path: path.join(projectRoot, ".env") });
+loadEnv({ path: path.join(projectRoot, ".env"), override: true });
 
 const databaseUrl = process.env.DATABASE_URL;
 

@@ -15,6 +15,13 @@
       "when": 1796076595249,
       "tag": "0001_plain_sabra",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796159213605,
+      "tag": "0002_handy_frog_thor",
+      "breakpoints": true
     }
   ]
 }

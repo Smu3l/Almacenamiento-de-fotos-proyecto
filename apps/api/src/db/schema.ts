@@ -13,6 +13,7 @@ import {
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const fileCategoryEnum = pgEnum("file_category", [
   "image",
@@ -135,11 +136,12 @@ export const folders = pgTable(
       .$onUpdate(() => new Date()),
   },
   (table) => [
-    uniqueIndex("folders_user_parent_name_uidx").on(
-      table.userId,
-      table.parentId,
-      table.name,
-    ),
+    uniqueIndex("folders_root_name_uidx")
+      .on(table.userId, table.name)
+      .where(sql`parent_id IS NULL`),
+    uniqueIndex("folders_child_name_uidx")
+      .on(table.userId, table.parentId, table.name)
+      .where(sql`parent_id IS NOT NULL`),
     index("folders_user_parent_idx").on(table.userId, table.parentId),
   ],
 );

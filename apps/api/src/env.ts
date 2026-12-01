@@ -8,7 +8,7 @@ const projectRoot = path.resolve(moduleDir, "../../..");
 // Workspace scripts run with cwd=apps/api, so also read the monorepo root .env.
 // Values already present in the environment always win.
 loadEnv();
-loadEnv({ path: path.join(projectRoot, ".env") });
+loadEnv({ path: path.join(projectRoot, ".env"), override: true });
 
 function read(name: string): string | null {
   const value = process.env[name]?.trim();
@@ -41,6 +41,12 @@ const corsOrigins = (read("CORS_ORIGIN") ?? webBaseUrl)
   .map((origin) => stripTrailingSlash(origin.trim()))
   .filter((origin) => origin.length > 0);
 
+const s3Endpoint = stripTrailingSlash(
+  read("S3_ENDPOINT") ?? "http://localhost:9000",
+);
+const s3ForcePathStyle =
+  (read("S3_FORCE_PATH_STYLE") ?? "true").toLowerCase() !== "false";
+
 export const env = {
   nodeEnv,
   isProduction,
@@ -49,6 +55,21 @@ export const env = {
   webBaseUrl,
   corsOrigins,
   databaseUrl: requireEnv("DATABASE_URL"),
+  storage: {
+    endpoint: s3Endpoint,
+    region: read("S3_REGION") ?? "us-east-1",
+    accessKeyId: requireEnv("S3_ACCESS_KEY_ID"),
+    secretAccessKey: requireEnv("S3_SECRET_ACCESS_KEY"),
+    bucket: requireEnv("S3_BUCKET"),
+    forcePathStyle: s3ForcePathStyle,
+    maxFileSizeBytes: Number.parseInt(
+      read("UPLOAD_MAX_FILE_SIZE_BYTES") ?? "10737418240",
+      10,
+    ),
+    uploadConcurrency: Number.parseInt(read("UPLOAD_CONCURRENCY") ?? "4", 10) || 4,
+    thumbSmSize: Number.parseInt(read("THUMB_SM_SIZE") ?? "400", 10) || 400,
+    thumbMdSize: Number.parseInt(read("THUMB_MD_SIZE") ?? "1200", 10) || 1200,
+  },
   auth: {
     secret: requireEnv("BETTER_AUTH_SECRET"),
     url: stripTrailingSlash(read("BETTER_AUTH_URL") ?? apiBaseUrl),
