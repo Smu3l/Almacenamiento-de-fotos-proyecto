@@ -5,9 +5,11 @@
   "workspaces": [
     "apps/*"
   ],
-  "scripts": {
+"scripts": {
+    "dev": "concurrently -n api,web -c cyan,yellow \"npm run dev:api\" \"npm run dev:web\"",
     "dev:api": "npm run dev --workspace @aethervault/api",
     "dev:web": "npm run dev --workspace @aethervault/web",
+    "build": "npm run build:api && npm run build:web",
     "build:api": "npm run build --workspace @aethervault/api",
     "build:web": "npm run build --workspace @aethervault/web",
     "typecheck": "npm run typecheck --workspace @aethervault/api && npm run typecheck --workspace @aethervault/web",
@@ -17,5 +19,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
   }
 }

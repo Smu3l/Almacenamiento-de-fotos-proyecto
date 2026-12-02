@@ -71,6 +71,10 @@ a {
   padding: clamp(24px, 6vw, 96px);
 }
 
+.app-main--flush {
+  padding: 0;
+}
+
 .stage {
   display: flex;
   flex-direction: column;

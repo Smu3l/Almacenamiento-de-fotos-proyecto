@@ -7,7 +7,7 @@ export const Route = createFileRoute("/")({
 function LandingPage() {
   return (
     <section className="stage">
-      <p className="eyebrow">AetherVault</p>
+      <p className="eyebrow">{import.meta.env.VITE_APP_NAME || "Velum"}</p>
       <h1 className="display-title">Tu archivo personal, sin límites visuales.</h1>
       <p className="lede">
         Base de infraestructura lista. Entra a tu cuarto oscuro para ver el

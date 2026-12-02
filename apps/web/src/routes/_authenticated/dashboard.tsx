@@ -277,30 +277,36 @@ function DashboardPage() {
   return (
     <div className="explorer">
       <aside className="explorer__sidebar glass">
-        <div className="explorer__brand">
-          <span className="dashboard__mark">AV</span>
-          <div>
-            <p className="dashboard__brand-name">AetherVault</p>
-            <p className="dashboard__brand-sub">Archivo personal</p>
+        <div className="explorer__sidebar-top">
+          <div className="explorer__brand">
+            <span className="dashboard__mark">V</span>
+            <div>
+              <p className="dashboard__brand-name">{import.meta.env.VITE_APP_NAME || "Velum"}</p>
+              <p className="dashboard__brand-sub">Archivo personal</p>
+            </div>
+          </div>
+
+          <div className="explorer__section">
+            <p className="explorer__section-label">Carpetas</p>
+            <FolderTree currentFolderId={currentFolderId} onNavigate={(id, name) => navigateFolder(id, name)} />
+          </div>
+
+          <div className="explorer__section">
+            <p className="explorer__section-label">Almacenamiento</p>
+            <div className="meter" role="presentation">
+              <span className="meter__fill" style={{ width: `${Math.max(storageRatio * 100, 2)}%` }} />
+            </div>
+            <p className="explorer__storage-meta">
+              {formatBytes(user.storageUsedBytes)} de {formatBytes(user.storageQuotaBytes)}
+            </p>
           </div>
         </div>
 
-        <div className="explorer__section">
-          <p className="explorer__section-label">Carpetas</p>
-          <FolderTree currentFolderId={currentFolderId} onNavigate={(id, name) => navigateFolder(id, name)} />
-        </div>
-
-        <div className="explorer__section">
-          <p className="explorer__section-label">Almacenamiento</p>
-          <div className="meter" role="presentation">
-            <span className="meter__fill" style={{ width: `${Math.max(storageRatio * 100, 2)}%` }} />
+        <div className="explorer__sidebar-bottom">
+          <div className="explorer__user">
+            <p className="explorer__user-name">{user.name}</p>
+            <p className="explorer__user-email">{user.email}</p>
           </div>
-          <p className="explorer__storage-meta">
-            {formatBytes(user.storageUsedBytes)} de {formatBytes(user.storageQuotaBytes)}
-          </p>
-        </div>
-
-        <div className="explorer__section">
           <button
             type="button"
             className="btn btn--ghost btn--compact"
@@ -385,7 +391,17 @@ function DashboardPage() {
           {filesQuery.isLoading ? (
             <div className="explorer__loading">Cargando archivos…</div>
           ) : files.length === 0 ? (
-            <div className="explorer__empty">Esta carpeta está vacía.</div>
+            <div className="explorer__empty">
+              <div className="explorer__empty-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+                </svg>
+              </div>
+              <p className="explorer__empty-title">Esta carpeta está vacía</p>
+              <p className="explorer__empty-subtitle">
+                Sube fotos, videos o documentos arrastrándolos aquí o usa los botones superiores.
+              </p>
+            </div>
           ) : (
             <VirtualFileGrid
               files={files}

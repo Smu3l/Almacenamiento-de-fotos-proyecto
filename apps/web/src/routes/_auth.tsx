@@ -23,7 +23,7 @@ function AuthLayout() {
   return (
     <div className="auth-shell">
       <aside className="auth-aside">
-        <p className="eyebrow">AetherVault · Archivo privado</p>
+        <p className="eyebrow">{import.meta.env.VITE_APP_NAME || "Velum"} · Archivo privado</p>
         <h1 className="display-title">
           Cada negativo,
           <br />
